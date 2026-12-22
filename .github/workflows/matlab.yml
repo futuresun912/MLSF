@@ -1,0 +1,31 @@
+name: MATLAB and Octave
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  octave:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends octave
+      - run: octave --no-gui --quiet --eval "test_mlsf; addpath('benchmarks'); names = {'medical'}; R = reproduce_mlsf('data','','rank12',names,'recorded'); C = compare_paper(R,names,'MLSF'); assert(C.total==4 && all(isfinite(R(:)))); R = reproduce_mlsf('data','','qrank12',names,'recorded'); assert(all(isfinite(R(:))));"
+  matlab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: matlab-actions/setup-matlab@v3
+      - uses: matlab-actions/run-command@v3
+        with:
+          startup-options: -singleCompThread
+          command: >-
+            test_mlsf; addpath('benchmarks'); names = {'medical'}; R = reproduce_mlsf('data','','rank12',names,'recorded'); C = compare_paper(R,names,'MLSF'); assert(C.total==4 && all(isfinite(R(:)))); R = reproduce_mlsf('data','','qrank12',names,'recorded'); assert(all(isfinite(R(:))));
