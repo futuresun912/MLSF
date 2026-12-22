@@ -20,6 +20,7 @@ mlsf_v9_tests();
 mlsf_v10_tests();
 mlsf_v11_tests();
 mlsf_v12_tests();
+mlsf_v13_tests();
 mlsf_refine_tests();
 mlsf_rank_tests();
 mlsf_decode_tests();

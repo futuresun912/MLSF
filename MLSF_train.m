@@ -28,12 +28,16 @@ function model = MLSF_train(X,Y,opts)
 %   rows. For weighted text it also changes the group feature scaling.
 %   v12=true extends V11 with a holdout-guarded alternative for sparse
 %   binary inputs with low recall. It shares the selected direct masks.
+%   v13=true extends V12. Small, continuous, single-group designs use
+%   pooled label correlations and more strongly regularized landmarks.
+%   The V13 binary branches reuse joint training counts. Only an
+%   inner holdout may enable an extra projection or a lower threshold.
 %   Set maxFeatureFraction=1 to use all nonzero Lasso coefficients.
 if nargin < 3, opts = struct(); end
 defaults = struct('size',10,'epsilon',.01,'alpha',.8,'gamma',.01,'rho',1, ...
     'seed',1,'maxFeatureFraction',.5,'maxIter',2000,'classifier','ridge', ...
     'calibrate',true,'kernelLimit',256,'setCorrection',true,'coverageWeight',0,'enhance',false,'tailCalibration',false, ...
-    'v4',false,'v5',false,'v6',false,'v6Tail',true,'v7',false,'conditionalRank',false,'v8',false,'v9',false,'v10',false,'v11',false,'v12',false,'rankCalibration',false,'textLinear',false);
+    'v4',false,'v5',false,'v6',false,'v6Tail',true,'v7',false,'conditionalRank',false,'v8',false,'v9',false,'v10',false,'v11',false,'v12',false,'v13',false,'rankCalibration',false,'textLinear',false);
 keys = fieldnames(defaults);
 if ~isstruct(opts) || ~isscalar(opts) || ~all(ismember(fieldnames(opts),keys))
     error('MLSF:Options','Use a scalar options struct with documented fields.');
@@ -46,7 +50,7 @@ for j=1:numel(keys)
     if ~isfield(opts,k), opts.(k) = defaults.(k); end
     if strcmp(k,'classifier')
         opts.classifier = validatestring(opts.classifier,{'ridge','libsvm'});
-    elseif any(strcmp(k,{'calibrate','setCorrection','enhance','tailCalibration','v4','v5','v6','v6Tail','v7','conditionalRank','v8','v9','v10','v11','v12','rankCalibration','textLinear'}))
+    elseif any(strcmp(k,{'calibrate','setCorrection','enhance','tailCalibration','v4','v5','v6','v6Tail','v7','conditionalRank','v8','v9','v10','v11','v12','v13','rankCalibration','textLinear'}))
         validateattributes(opts.(k),{'logical','numeric'},{'scalar','real','binary'});
     else
         validateattributes(opts.(k),{'numeric'},{'scalar','real','finite','nonnegative'});
@@ -70,6 +74,7 @@ else
     validateattributes(X,{'numeric','logical'},{'finite'});
 end
 validateattributes(Y,{'numeric','logical'},{'2d','real','binary','nonempty','ncols',size(X,1)});
+if opts.v13, opts.v12=true; end
 if opts.v12, opts.v11=true; end
 if opts.v11
     opts.v10=true;
@@ -85,7 +90,7 @@ if opts.v10, opts.v9 = true; end
 if opts.v9, opts.v8 = true; end
 if opts.v8
     if (tailGiven && opts.v6Tail) || (rankGiven && ~opts.conditionalRank)
-        error('MLSF:Options','V8 through V12 require conditionalRank=true and v6Tail=false.');
+        error('MLSF:Options','V8 through V13 require conditionalRank=true and v6Tail=false.');
     end
     opts.v7 = true;
     opts.conditionalRank = true;
@@ -104,7 +109,7 @@ if opts.v6, opts.v5 = true; end
 if opts.v5, opts.v4 = true; end
 if opts.v4, opts.tailCalibration = true; end
 if opts.tailCalibration && ~opts.enhance
-    error('MLSF:Options','tailCalibration, v4, v5, v6, v7, v8, v9, v10, v11 and v12 require enhance=true.');
+    error('MLSF:Options','tailCalibration, v4, v5, v6, v7, v8, v9, v10, v11, v12 and v13 require enhance=true.');
 end
 X = double(X);
 if opts.textLinear && any(nonzeros(X)<0)
@@ -134,13 +139,34 @@ elseif opts.calibrate && n>=30
     cut = max(1,round(.2*n));
     v = order(1:cut);
     t = order(cut+1:end);
-    inner = fit_model(X(t,:),Y(:,t),opts);
+    inner = fit_model(X(t,:),Y(:,t),opts,n);
+    cachedLogits = [];
     selected = [];
     skipped = isfield(inner.solver,'skippedInnerHinge');
     if ~skipped, [a,b] = mlsf_scores(inner,X(v,:)); end
     if skipped || (opts.enhance && all(cellfun(@(q) isfield(q,'hinge'),inner.groups)))
         cal.validationRows = numel(v);
         cal.allowEmpty = true;
+        if ~skipped && opts.v13 && cut>=30 && n<=1024
+            % Raw-count ridge on the compact support can recover rare
+            % positives suppressed by a hard hinge decision.
+            check=mlsf_direct_v6(inner,X(t,:),Y(:,t),.2);
+            candidate=mlsf_blend_v6(check,X(v,:),a);
+            trial=cal;
+            trial.directV6=true;
+            trial.threshold=.425;
+            trial.exponent=.3;
+            trial.hingeCounts=true;
+            truth=logical(Y(:,v));
+            pos=sum(truth,2);
+            ref=mlsf_calibration_metrics(mlsf_decide(inner,a,cal),truth,pos);
+            alt=mlsf_calibration_metrics(mlsf_decide(inner,candidate,trial),truth,pos);
+            if all(alt([1 3 4])>=ref([1 3 4])) && alt(2)<=ref(2)
+                cal=trial;
+                selected=candidate;
+            end
+            clear check candidate
+        end
     elseif opts.enhance
         if opts.v5
             cal = mlsf_rule_v5(inner,a,b,Y(:,v));
@@ -165,10 +191,23 @@ elseif opts.calibrate && n>=30
             if opts.v9
                 cal = mlsf_calibrate_v9(inner,S,Y(:,v),cal,validation,count);
             end
+            if opts.v13 && isfield(inner.groups{1},'smooth')
+                % A small holdout can overfit an exhaustive threshold grid.
+                % Retain the pooled rule if the anchor costs much accuracy.
+                trial=struct('threshold',.425,'exponent',0,'mix',0,'bonus',.06*double(~isempty(inner.support)), ...
+                    'validationRows',cut,'allowEmpty',false);
+                truth=logical(Y(:,v));
+                pos=sum(truth,2);
+                ref=mlsf_calibration_metrics(mlsf_decide(inner,S,cal),truth,pos);
+                value=mlsf_calibration_metrics(mlsf_decide(inner,a,trial),truth,pos);
+                if value(2)<=ref(2)+.08 && sum(value([1 3 4]))>=sum(ref([1 3 4]))-.12
+                    cal=trial;
+                end
+            end
             clear S
             if opts.v12 && cut>=100 && size(Y,1)>=32 && sum(inner.prior)>=2 && ...
                     nnz(X)<=.15*numel(X) && nnz(X)==nnz(X==1)
-                [cal,alternative] = mlsf_sparse_v12(inner,X(t,:),Y(:,t),X(v,:),Y(:,v),a,b,cal);
+                [cal,alternative,cachedLogits] = mlsf_sparse_v12(inner,X(t,:),Y(:,t),X(v,:),Y(:,v),a,b,cal);
                 if ~isempty(alternative), selected = alternative; end
                 clear alternative
             end
@@ -180,20 +219,21 @@ elseif opts.calibrate && n>=30
         if isempty(selected), selected = a+cal.mix*(b-a); end
         ranking = mlsf_rank_fit(selected,Y(:,v),inner.prior,numel(t));
         if opts.v11
-            decision=mlsf_tune_v11(inner,X(t,:),Y(:,t),X(v,:),Y(:,v),selected,ranking);
+            decision=mlsf_tune_v11(inner,X(t,:),Y(:,t),X(v,:),Y(:,v),selected,ranking,cachedLogits);
         end
         clear selected direct
     end
     innerSolver = inner.solver;
-    clear inner a b
+    clear inner a b cachedLogits
 end
 rng(opts.seed,'twister');
 % Once a zero bonus is chosen the final model discards the set table.
-model = fit_model(X,Y,opts,~opts.v9 || cal.bonus>0);
+model = fit_model(X,Y,opts,n,~opts.v9 || cal.bonus>0);
 if isfield(cal,'cubic') && cal.cubic
     model = mlsf_cubic_fit(model,X,Y);
 end
-if opts.enhance && all(cellfun(@(q) isfield(q,'hinge'),model.groups))
+allHinge=opts.enhance && all(cellfun(@(q) isfield(q,'hinge'),model.groups));
+if allHinge && ~isfield(cal,'hingeCounts')
     if isfield(cal,'evidenceWeight'), cal = rmfield(cal,'evidenceWeight'); end
     if isfield(cal,'v9Scale'), cal = rmfield(cal,'v9Scale'); end
     if isfield(cal,'labelScale'), cal = rmfield(cal,'labelScale'); end
@@ -206,7 +246,13 @@ if opts.enhance && all(cellfun(@(q) isfield(q,'hinge'),model.groups))
     if isfield(cal,'cubic'), cal.cubic = false; end
 end
 if isfield(cal,'directV6') && cal.directV6
-    if all(cellfun(@(q) isfield(q,'hinge'),model.groups))
+    if isfield(cal,'hingeCounts') && allHinge
+        model=mlsf_direct_v6(model,X,Y,.2);
+    elseif isfield(cal,'hingeCounts')
+        % The refitted supports are too wide for the hinge family.
+        cal=struct('threshold',.5,'exponent',0,'mix',1,'bonus',0, ...
+            'validationRows',cal.validationRows,'allowEmpty',true);
+    elseif allHinge
         cal.directV6 = false;
     else
         model = mlsf_direct_v6(model,X,Y);
@@ -225,13 +271,14 @@ if ~isempty(decision)
         model.decision.mix=0;
     end
 end
+if isfield(model,'trainCounts'), model=rmfield(model,'trainCounts'); end
 model.solver.inner = innerSolver;
 if cal.bonus==0
     model = rmfield(model,{'sets','support'});
 end
 end
 
-function model = fit_model(X,Y,opts,needSets)
+function model = fit_model(X,Y,opts,fullSize,needSets)
 [n,d] = size(X);
 L = size(Y,1);
 K = ceil(L/opts.size);
@@ -242,6 +289,7 @@ model.prior = mean(Y,2);
 model.nonempty = full(all(any(Y,1)));
 binary = nnz(X)==nnz(X==1);
 textRoot=opts.v11 && opts.textLinear && ~binary;
+smooth=opts.v13 && K==1 && ~binary && ~textRoot && fullSize<=1024;
 if textRoot
     % Selection is training-only. At inference each chain uses its own
     % direct mask, including for document length normalization.
@@ -263,7 +311,7 @@ else
 end
 model.sets = [];
 model.support = [];
-if opts.setCorrection && opts.calibrate && (nargin<4 || needSets)
+if opts.setCorrection && opts.calibrate && (nargin<5 || needSets)
     [patterns,~,id] = unique(Y','rows');
     counts = accumarray(id,1);
     model.sets = sparse(patterns(counts>=2,:));
@@ -272,7 +320,7 @@ end
 if binary && nnz(X)<.15*numel(X), X = sparse(X); end
 args = {X,Y,K,model.membership,opts.gamma,opts.rho,opts.maxIter,opts.enhance,opts.v5,opts.v10};
 importance = [];
-if opts.conditionalRank && opts.maxFeatureFraction<1 && ~textRoot
+if opts.conditionalRank && opts.maxFeatureFraction<1 && ~textRoot && ~smooth
     [V,model.solver,importance] = MLSF_LASSO(args{:});
 else
     [V,model.solver] = MLSF_LASSO(args{:});
@@ -283,6 +331,11 @@ cap = max(1,floor(d*opts.maxFeatureFraction));
 % Rank only nonzero Lasso entries. Boost columns useful to a rare member
 % whose bit may have little influence on the combined ordinal target.
 mu = full(sum(X,1))';
+if opts.v13 && ~isempty(joint)
+    % Reuse training-only counts for Bernoulli evidence. These arrays
+    % never become part of the returned model.
+    model.trainCounts=struct('joint',joint,'total',mu');
+end
 if binary
     energy = mu;
 else
@@ -292,7 +345,8 @@ scale = sqrt(max(0,energy-mu.^2/n));
 % For an all-hinge inner fit there is no hard threshold search. When
 % ranking is disabled, the capped support sizes alone determine this
 % branch. Keep the inner ADMM diagnostics and skip the unused chains.
-if nargin<4 && opts.v12 && ~opts.rankCalibration && binary && n<=1024
+if nargin<5 && opts.v12 && (~opts.v13 || fullSize-n<30 || fullSize>1024) && ...
+        ~opts.rankCalibration && binary && n<=1024
     widths = min(cap,sum(V~=0 & scale>0,1));
     if all(widths>0 & widths*8<d)
         model.solver.skippedInnerHinge = true;
@@ -318,6 +372,11 @@ for j=1:K
             f = sort(f(keep));
         else
             score = strength+2*max(assoc,[],2);
+            if smooth
+                % Restrict the search to the nonzero Lasso support. Reward
+                % association with several labels, retaining a Lasso term.
+                score=sqrt(sum(assoc.^2,2))+.2*strength;
+            end
             if textRoot
                 score=max(assoc,[],2);
             end
@@ -337,8 +396,10 @@ for j=1:K
         q = mlsf_hinge_v3(X(:,f),T,opts.v7,opts.v12);
     elseif textRoot
         q = mlsf_fit_v3(original(:,f),T,false,opts.kernelLimit,true,true,true,true,true);
+    elseif smooth
+        q = mlsf_fit_v3(X(:,f),T,false,opts.kernelLimit,true,true,true,false,false,true);
     elseif opts.enhance
-        q = mlsf_fit_v3(X(:,f),T,binary,opts.kernelLimit,opts.v5,opts.v7,opts.v10,opts.textLinear);
+        q = mlsf_fit_v3(X(:,f),T,binary,opts.kernelLimit,opts.v5,opts.v7,opts.v10,opts.textLinear,false,false,opts.v13);
     else
         q = mlsf_ridge(full(X(:,f)),T,binary,opts.kernelLimit);
     end
