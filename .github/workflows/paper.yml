@@ -1,0 +1,68 @@
+name: Published benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/paper.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [MLSF_rank, MLSF_qrank]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare public inputs and verify source digests
+        run: |
+          python3 -m pip install --quiet numpy scipy libarchive-c
+          python3 - <<'PY'
+          import subprocess, sys, time
+          sys.path.insert(0, 'benchmarks')
+          import fetch_data as f
+          for name in f.SUITES['MLSF']:
+              for i in range(3):
+                  result = subprocess.run([sys.executable,'benchmarks/fetch_data.py','--cache','raw',name])
+                  if not result.returncode:
+                      break
+                  time.sleep(2)
+              else:
+                  print('::warning::Input unavailable '+name)
+          PY
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2026b
+      - name: Compare both presets on five recorded five-fold plans
+        uses: matlab-actions/run-command@v3
+        with:
+          startup-options: -singleCompThread
+          command: >-
+            addpath('benchmarks');
+            variant=getenv('VARIANT');
+            names={'bibtex','corel16k1','corel16k2','emotions','enron','genbase','mediamill','medical','rcv1s1','rcv1s2','scene','yeast'};
+            done=0;
+            for seed=[1 23 347 811 1559],
+            for i=1:numel(names),
+            dataset=names{i};
+            if ~isfile(fullfile('prepared',[dataset '.mat'])), continue; end;
+            for rev=11+mod((0:1)+i+seed,2),
+            o=struct('seed',1,'enhance',true,'v4',true,'v5',true,'v6',true,'v7',true,'v8',true,'v9',true,'v10',true,'v11',true);
+            if rev==12, o.v12=true; end;
+            o.v6Tail=false; o.conditionalRank=true; if strcmp(variant,'MLSF_qrank'), o.maxFeatureFraction=.25; end;
+            R=benchmark_mlsf('prepared',dataset,seed,o,1:5,'','recorded');
+            assert(isequal(size(R),[5 6]) && all(isfinite(R(:))) && all(R(:)>=0) && all(all(R(:,1:4)<=1)));
+            for k=1:5,
+            fprintf('PAPER_ROW,%s%d,%s,%d,%d,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n',variant,rev,dataset,seed,k,R(k,:));
+            end;
+            done=done+1;
+            end;
+            end;
+            end;
+            assert(done==10*numel(names),'Incomplete data coverage. Check the input download log.');
