@@ -16,9 +16,10 @@ if nargin<2, outDir='runs'; end
 if nargin<3, variant='final'; end
 if strcmpi(variant,'enhanced'), variant='enhance'; end
 if strcmpi(variant,'enhanced25'), variant='sparse'; end
-variant = validatestring(variant,{'final','quarter','svm','cover','enhance','sparse','tail','v4','q4','v5','q5','v6','q6','direct6','qdirect6','v7','q7','rank7','qrank7','qrank8','rank8','qrank9','rank9','qrank10','rank10','qrank11','rank11','rank12','qrank12'});
+variant = validatestring(variant,{'final','quarter','svm','cover','enhance','sparse','tail','v4','q4','v5','q5','v6','q6','direct6','qdirect6','v7','q7','rank7','qrank7','qrank8','rank8','qrank9','rank9','qrank10','rank10','qrank11','rank11','rank12','qrank12','rank13','qrank13'});
 requested=variant;
-useV12=strcmp(variant(end-1:end),'12');
+useV13=strcmp(variant(end-1:end),'13');
+useV12=useV13 || strcmp(variant(end-1:end),'12');
 useV11=useV12 || strcmp(variant(end-1:end),'11');
 if useV11, variant=[variant(1:end-2) '10']; end
 names = {'emotions','scene','yeast','genbase','medical','enron','rcv1s1','rcv1s2', ...
@@ -68,6 +69,7 @@ end
 if nargin>=4 && ~isempty(datasets), names=datasets; end
 if useV11, opts.v11=true; end
 if useV12, opts.v12=true; end
+if useV13, opts.v13=true; end
 variant=requested;
 if ~isempty(outDir), outDir=fullfile(outDir,['MLSF_' variant]); end
 R = zeros(numel(names),6);
