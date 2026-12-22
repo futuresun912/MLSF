@@ -58,6 +58,63 @@ Each row averages five folds over all specified split seeds. All labels are incl
 
 Comparisons are descriptive. Development used public benchmarks including examples from seed 1. The datasets, solver, hardware and random partitions can differ from the publication. Genbase excludes the protein ID. RCV1 has binary inputs here. Local measurements used Octave 9.4 and a single BLAS thread per process. Run each project in a separate session to keep the metric function signatures isolated.
 
+## Measured results
+
+[MATLAB R2026b benchmark](https://github.com/futuresun912/MLSF/actions/runs/50964637012) runs both versions on the same five recorded five-fold plans. Each count is the number of dataset and metric means at least as high as the published figure, before rounding. The Octave column is an independent run of the same code on the same plans. Different internal random draws and floating-point computations can change results.
+
+| Preset | MATLAB V11 | MATLAB V12 | V12 excluding seed 1 | Octave V12 | Faster datasets in MATLAB | Total time in MATLAB, V11 → V12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rank12` | 41/48 | **43/48** | 44/48 | 45/48 | 3/12 | 251.48 s → 252.96 s |
+| `qrank12` | 36/48 | **39/48** | 40/48 | 40/48 | 5/12 | 125.42 s → 126.00 s |
+
+Times include training, calibration and prediction. The two versions ran on the same runner. Small timing changes can reflect measurement noise. The workflow runs on demand from Actions under **Published benchmark**. Its log emits one `PAPER_ROW` per fold.
+
+The 50% preset is the primary comparison. Both budgets gained two Hamming score matches on Corel16k1 and Corel16k2. The 25% budget also gained a Macro-F1 match on Corel16k2. Mean Micro-F1 fell slightly under both budgets. The 25% preset is a separate sparsity experiment. Across the 300 Octave folds for each preset, the mean direct input fractions were 45.57% and 23.14%, respectively. The corresponding model-wide unions averaged 78.84% and 67.04%.
+
+<details>
+<summary>MATLAB rank12 scores and published means</summary>
+
+Each cell shows the mean over 25 folds followed by the paper value. Bold cells meet the printed value using the unrounded mean.
+
+| Dataset | Exact match | Hamming score | Macro-F1 | Micro-F1 |
+| --- | ---: | ---: | ---: | ---: |
+| emotions | **0.31672** / 0.315 | 0.79287 / 0.793 | **0.66352** / 0.657 | **0.67420** / 0.665 |
+| scene | **0.71890** / 0.637 | **0.91666** / 0.891 | **0.76852** / 0.699 | **0.76077** / 0.692 |
+| yeast | **0.23211** / 0.212 | **0.80052** / 0.789 | **0.41859** / 0.346 | **0.66517** / 0.639 |
+| genbase | 0.97705 / 0.982 | **0.99913** / 0.999 | 0.74480 / 0.769 | 0.99066 / 0.993 |
+| medical | **0.70208** / 0.689 | 0.98986 / 0.990 | **0.39041** / 0.387 | **0.81900** / 0.815 |
+| enron | **0.14818** / 0.122 | **0.94802** / 0.940 | **0.23823** / 0.221 | **0.58920** / 0.515 |
+| rcv1s1 | **0.15650** / 0.128 | **0.97167** / 0.966 | **0.27978** / 0.255 | **0.44981** / 0.407 |
+| rcv1s2 | **0.27660** / 0.214 | **0.97567** / 0.970 | **0.26761** / 0.240 | **0.46748** / 0.419 |
+| mediamill | **0.08912** / 0.070 | **0.96843** / 0.968 | **0.13164** / 0.029 | **0.58803** / 0.491 |
+| bibtex | **0.23286** / 0.143 | **0.98697** / 0.984 | **0.35650** / 0.328 | **0.49015** / 0.423 |
+| corel16k1 | **0.01173** / 0.008 | **0.98022** / 0.980 | **0.05886** / 0.047 | **0.16243** / 0.070 |
+| corel16k2 | **0.00995** / 0.007 | **0.98127** / 0.981 | **0.05996** / 0.051 | **0.17166** / 0.076 |
+
+</details>
+
+<details>
+<summary>MATLAB qrank12 scores and published means</summary>
+
+Each cell shows the mean over 25 folds followed by the paper value. Bold cells meet the printed value using the unrounded mean.
+
+| Dataset | Exact match | Hamming score | Macro-F1 | Micro-F1 |
+| --- | ---: | ---: | ---: | ---: |
+| emotions | 0.30113 / 0.315 | 0.78212 / 0.793 | 0.64766 / 0.657 | 0.65733 / 0.665 |
+| scene | **0.65550** / 0.637 | **0.89648** / 0.891 | **0.70944** / 0.699 | **0.70425** / 0.692 |
+| yeast | **0.22176** / 0.212 | **0.79435** / 0.789 | **0.40254** / 0.346 | **0.65297** / 0.639 |
+| genbase | 0.97705 / 0.982 | **0.99913** / 0.999 | 0.74480 / 0.769 | 0.99066 / 0.993 |
+| medical | **0.71169** / 0.689 | **0.99007** / 0.990 | 0.38417 / 0.387 | **0.82122** / 0.815 |
+| enron | **0.14712** / 0.122 | **0.94688** / 0.940 | 0.21980 / 0.221 | **0.58130** / 0.515 |
+| rcv1s1 | **0.15383** / 0.128 | **0.97145** / 0.966 | **0.26755** / 0.255 | **0.45400** / 0.407 |
+| rcv1s2 | **0.26513** / 0.214 | **0.97555** / 0.970 | **0.25214** / 0.240 | **0.46132** / 0.419 |
+| mediamill | **0.08790** / 0.070 | **0.96804** / 0.968 | **0.12301** / 0.029 | **0.57986** / 0.491 |
+| bibtex | **0.22986** / 0.143 | **0.98692** / 0.984 | **0.34388** / 0.328 | **0.48452** / 0.423 |
+| corel16k1 | **0.00983** / 0.008 | **0.98024** / 0.980 | **0.04744** / 0.047 | **0.14418** / 0.070 |
+| corel16k2 | **0.00945** / 0.007 | **0.98146** / 0.981 | **0.05241** / 0.051 | **0.15456** / 0.076 |
+
+</details>
+
 ## Citation
 
 ```bibtex
