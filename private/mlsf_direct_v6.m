@@ -1,12 +1,13 @@
-function m = mlsf_direct_v6(m,X,Y)
+function m = mlsf_direct_v6(m,X,Y,lambda)
 % Raw count evidence complements the length-normalized ridge score on
 % sparse, low-cardinality binary tasks. Use exactly the existing mask.
 % No intercept. A zero row carries no direct positive evidence.
-lambda = 2;
+hinge=nargin>=4;
+if ~hinge, lambda = 2; end
 for j=1:numel(m.groups)
     q = m.groups{j};
     f = m.features{j};
-    if isempty(f) || isfield(q,'hinge'), continue; end
+    if isempty(f) || (~hinge && isfield(q,'hinge')), continue; end
     A = double(X(:,f));
     T = double(Y(q.labels,:)');
     [n,d] = size(A);

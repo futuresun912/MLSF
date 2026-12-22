@@ -1,4 +1,4 @@
-function d = mlsf_tune_v11(m,X,Y,V,T,S,r)
+function d = mlsf_tune_v11(m,X,Y,V,T,S,r,cachedLogits)
 %MLSF_TUNE_V11 Tune only on the outer training set's calibration partition.
 % The decision penalty governs bit errors relative to the positive count.
 % Keep the original decoder as the first candidate for exact ties.
@@ -13,8 +13,12 @@ m.ranking=r;
 base=r.intercept+r.slope.*(scores-r.center);
 R=mlsf_rank_apply(m,scores);
 if N>=256 && L>=32 && nnz(X)<=.15*N*D && nnz(X)==nnz(X==1) && sum(m.prior)>=2
-    h=mlsf_evidence_v11(m,X,Y);
-    z=mlsf_logit_v11(m,h,V);
+    if nargin>=8 && ~isempty(cachedLogits)
+        z=cachedLogits(:,ids);
+    else
+        h=mlsf_evidence_v11(m,X,Y);
+        z=mlsf_logit_v11(m,h,V);
+    end
     best=rank_cost(R,T);
     for w=[1/3 2/3]
         trial=1./(1+exp(-((1-w)*base+w*z)));

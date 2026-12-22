@@ -3,6 +3,8 @@ n = size(X,1);
 A = zeros(numel(m.prior),n);
 B = A;
 packed = isfield(m,'packed') && issparse(X) && all(nonzeros(X)==1);
+counts = ~packed && issparse(X) && isfield(m,'options') && ...
+    isfield(m.options,'v13') && m.options.v13 && all(nonzeros(X)==1);
 if packed
     % Squared row norms on a binary mask reduce to counts. Preserve the
     % original order of operations by scaling examples before the ridge map.
@@ -53,7 +55,11 @@ for j=1:numel(m.groups)
         end
         if q.binary || isfield(q,'textLinear')
             if q.energy>0
-                den = sqrt(q.energy+full(sum(V.^2,2)));
+                if counts && q.binary
+                    den = sqrt(q.energy+full(sum(V,2)));
+                else
+                    den = sqrt(q.energy+full(sum(V.^2,2)));
+                end
                 if issparse(V)
                     V = spdiags(1./den,0,n,n)*V;
                 else
@@ -63,6 +69,7 @@ for j=1:numel(m.groups)
             F = V;
         else
             Z = max(-5,min(5,(full(V)-q.center)./q.scale))/sqrt(size(V,2));
+            if isfield(q,'smooth'), Z=Z/sqrt(2); end
             F = mlsf_kernel(Z,q.centres,isfield(m,'options') && ...
                 isfield(m.options,'v7') && m.options.v7);
         end

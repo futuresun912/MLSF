@@ -1,5 +1,7 @@
-function q = mlsf_fit_v3(X,Y,binary,limit,fastGram,v7,v10,textLinear,textRoot)
+function q = mlsf_fit_v3(X,Y,binary,limit,fastGram,v7,v10,textLinear,textRoot,smooth,v13)
 % Ridge with an unpenalized intercept. Keep sparse designs uncentered.
+if nargin<11, v13=false; end
+if nargin<10, smooth = false; end
 if nargin<9, textRoot=false; end
 if nargin<8, textLinear=false; end
 if nargin<7, v10 = false; end
@@ -44,11 +46,13 @@ else
     q.scale = std(X,0,1);
     q.scale(q.scale==0) = 1;
     Z = max(-5,min(5,(X-q.center)./q.scale))/sqrt(d);
+    if smooth, q.smooth = true; Z = Z/sqrt(2); end
     q.centres = Z(randperm(n,min(n,limit)),:);
     G = mlsf_kernel(q.centres,q.centres,v7);
     G(1:size(G,1)+1:end) = G(1:size(G,1)+1:end)+1e-6;
     F = mlsf_kernel(Z,q.centres,v7);
     lambda = .12;
+    if smooth, lambda = 1; end
 end
 offset = full(mean(F,1));
 T = Y-q.prior;
@@ -72,7 +76,13 @@ else
     else
         H = H+lambda*G;
     end
-    R = chol((H+H')/2);
+    if v13 && binary
+        % The shifted masked Gram is symmetric. chol reads its upper
+        % triangle, avoiding an extra transpose and two dense buffers.
+        R = chol(H);
+    else
+        R = chol((H+H')/2);
+    end
     if v10 && issparse(F)
         rhs = (T'*F)';
     else

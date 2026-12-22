@@ -30,6 +30,18 @@ if compact
     m=mlsf_direct_v6(m,X,Y);
     S=mlsf_blend_v6(m,V,S);
     val=scores(mlsf_decide(m,S,trial),T,pos);
+    if isfield(m,'options') && isfield(m.options,'v13') && m.options.v13
+        % Try a modest recall increase only where the same held-out
+        % rows support it after the nonempty decoder.
+        lower=trial;
+        lower.threshold=.45;
+        alt=scores(mlsf_decide(m,S,lower),T,pos);
+        if alt(2)<=val(2)+.01 && alt(1)>=val(1)-.015 && ...
+                alt(3)>=val(3)-.005 && alt(4)>val(4)
+            trial=lower;
+            val=alt;
+        end
+    end
     if val(1)>=ref(1)-.035 && val(2)<=ref(2)+.05 && ...
             val(3)>=ref(3)-.015 && val(4)>=ref(4)-.025
         cal=trial;
