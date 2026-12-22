@@ -1,0 +1,11 @@
+/prepared/
+/raw/
+/runs/
+*.asv
+*.m~
+*.mex*
+__pycache__/
+octave-workspace
+.DS_Store
+
+/paired_*.csv
