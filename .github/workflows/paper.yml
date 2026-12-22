@@ -39,7 +39,7 @@ jobs:
       - uses: matlab-actions/setup-matlab@v3
         with:
           release: R2026b
-      - name: Compare both presets on five recorded five-fold plans
+      - name: Compare V12 and V13 on five recorded five-fold plans
         uses: matlab-actions/run-command@v3
         with:
           startup-options: -singleCompThread
@@ -52,9 +52,9 @@ jobs:
             for i=1:numel(names),
             dataset=names{i};
             if ~isfile(fullfile('prepared',[dataset '.mat'])), continue; end;
-            for rev=11+mod((0:1)+i+seed,2),
+            for rev=12+mod((0:1)+i+find([1 23 347 811 1559]==seed,1),2),
             o=struct('seed',1,'enhance',true,'v4',true,'v5',true,'v6',true,'v7',true,'v8',true,'v9',true,'v10',true,'v11',true);
-            if rev==12, o.v12=true; end;
+            o.v12=true; if rev==13, o.v13=true; end;
             o.v6Tail=false; o.conditionalRank=true; if strcmp(variant,'MLSF_qrank'), o.maxFeatureFraction=.25; end;
             R=benchmark_mlsf('prepared',dataset,seed,o,1:5,'','recorded');
             assert(isequal(size(R),[5 6]) && all(isfinite(R(:))) && all(R(:)>=0) && all(all(R(:,1:4)<=1)));
